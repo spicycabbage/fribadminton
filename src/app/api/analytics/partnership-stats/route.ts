@@ -33,25 +33,29 @@ export async function GET(request: NextRequest) {
     }
 
     // Check cache for partnership stats
-    const cacheKey = `${CACHE_KEYS.PARTNERSHIP_STATS(player1Name, player2Name)}:${year}`;
+    const cacheKey = `${CACHE_KEYS.PARTNERSHIP_STATS(player1Name, player2Name)}:${year}:opponents`;
     const cachedStats = analyticsCache.get(cacheKey);
     if (cachedStats) {
       return NextResponse.json(cachedStats);
     }
 
+    type PartnershipMatchRow = {
+      tournament_id: string;
+      match_id: number;
+      round: number;
+      score_a: number;
+      score_b: number;
+      winner_team: string;
+      team_position: string;
+      date: string;
+      opponent1: string;
+      opponent2: string;
+    };
+
     // Find all matches where these two players were partners
-    let partnershipMatches;
+    let partnershipMatches: PartnershipMatchRow[];
     if (year === 'all') {
-      partnershipMatches = await sql<{
-        tournament_id: string;
-        match_id: number;
-        round: number;
-        score_a: number;
-        score_b: number;
-        winner_team: string;
-        team_position: string;
-        date: string;
-      }[]>`
+      partnershipMatches = await sql<PartnershipMatchRow[]>`
         SELECT DISTINCT 
           m.tournament_id,
           m.id as match_id,
@@ -65,7 +69,17 @@ export async function GET(request: NextRequest) {
             WHEN (p3.name = ${player1Name} AND p4.name = ${player2Name}) OR 
                  (p3.name = ${player2Name} AND p4.name = ${player1Name}) THEN 'B'
           END as team_position,
-          t.date
+          t.date,
+          CASE 
+            WHEN (p1.name = ${player1Name} AND p2.name = ${player2Name}) OR 
+                 (p1.name = ${player2Name} AND p2.name = ${player1Name}) THEN p3.name
+            ELSE p1.name
+          END as opponent1,
+          CASE 
+            WHEN (p1.name = ${player1Name} AND p2.name = ${player2Name}) OR 
+                 (p1.name = ${player2Name} AND p2.name = ${player1Name}) THEN p4.name
+            ELSE p2.name
+          END as opponent2
         FROM matches m
         JOIN tournaments t ON m.tournament_id = t.id
         JOIN players p1 ON m.tournament_id = p1.tournament_id AND m.team_a_p1 = p1.id
@@ -83,16 +97,7 @@ export async function GET(request: NextRequest) {
       `;
     } else {
       const yearInt = parseInt(year);
-      partnershipMatches = await sql<{
-        tournament_id: string;
-        match_id: number;
-        round: number;
-        score_a: number;
-        score_b: number;
-        winner_team: string;
-        team_position: string;
-        date: string;
-      }[]>`
+      partnershipMatches = await sql<PartnershipMatchRow[]>`
         SELECT DISTINCT 
           m.tournament_id,
           m.id as match_id,
@@ -106,7 +111,17 @@ export async function GET(request: NextRequest) {
             WHEN (p3.name = ${player1Name} AND p4.name = ${player2Name}) OR 
                  (p3.name = ${player2Name} AND p4.name = ${player1Name}) THEN 'B'
           END as team_position,
-          t.date
+          t.date,
+          CASE 
+            WHEN (p1.name = ${player1Name} AND p2.name = ${player2Name}) OR 
+                 (p1.name = ${player2Name} AND p2.name = ${player1Name}) THEN p3.name
+            ELSE p1.name
+          END as opponent1,
+          CASE 
+            WHEN (p1.name = ${player1Name} AND p2.name = ${player2Name}) OR 
+                 (p1.name = ${player2Name} AND p2.name = ${player1Name}) THEN p4.name
+            ELSE p2.name
+          END as opponent2
         FROM matches m
         JOIN tournaments t ON m.tournament_id = t.id
         JOIN players p1 ON m.tournament_id = p1.tournament_id AND m.team_a_p1 = p1.id
@@ -142,16 +157,7 @@ export async function GET(request: NextRequest) {
     let losses = 0;
     let totalMargin = 0;
 
-    partnershipMatches.forEach((match: {
-      tournament_id: string;
-      match_id: number;
-      round: number;
-      score_a: number;
-      score_b: number;
-      winner_team: string;
-      team_position: string;
-      date: string;
-    }) => {
+    partnershipMatches.forEach((match) => {
       const isWin = match.winner_team === match.team_position;
       const partnerScore = match.team_position === 'A' ? match.score_a : match.score_b;
       const opponentScore = match.team_position === 'A' ? match.score_b : match.score_a;
@@ -181,21 +187,13 @@ export async function GET(request: NextRequest) {
         winPercentage: parseFloat(winPercentage),
         avgMarginVictory: parseFloat(avgMarginVictory)
       },
-      matches: partnershipMatches.map((match: {
-        tournament_id: string;
-        match_id: number;
-        round: number;
-        score_a: number;
-        score_b: number;
-        winner_team: string;
-        team_position: string;
-        date: string;
-      }) => ({
+      matches: partnershipMatches.map((match) => ({
         tournamentId: match.tournament_id,
         date: match.date,
         round: match.round,
         partnerScore: match.team_position === 'A' ? match.score_a : match.score_b,
         opponentScore: match.team_position === 'A' ? match.score_b : match.score_a,
+        opponents: `${match.opponent1} & ${match.opponent2}`,
         won: match.winner_team === match.team_position
       }))
     };
