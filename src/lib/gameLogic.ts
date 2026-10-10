@@ -17,6 +17,8 @@ export interface Match {
   winnerTeam?: 'A' | 'B' | null;
 }
 
+export type TournamentType = 'weekly' | 'team';
+
 export interface Tournament {
   id: string;
   accessCode: string;
@@ -26,6 +28,11 @@ export interface Tournament {
   currentRound: number;
   isFinalized: boolean;
   createdAt: Date;
+  type?: TournamentType;
+}
+
+export function getMaxRound(tournament: Tournament): number {
+  return tournament.matches.reduce((max, match) => Math.max(max, match.round), 1);
 }
 
 // Game logic based on the provided chart
@@ -131,7 +138,8 @@ export function createTournament(accessCode: string, playerNames: string[], date
     matches,
     currentRound: 1,
     isFinalized: false,
-    createdAt: new Date()
+    createdAt: new Date(),
+    type: 'weekly',
   };
 }
 
@@ -184,7 +192,7 @@ export function updateMatchScore(
     const roundMatches = updatedTournament.matches.filter(m => m.round === match.round);
     const roundCompleted = roundMatches.every(m => m.completed);
 
-    if (roundCompleted && match.round < 7) {
+    if (roundCompleted && match.round < getMaxRound(updatedTournament)) {
       updatedTournament.currentRound = match.round + 1;
     }
   }

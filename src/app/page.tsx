@@ -63,9 +63,17 @@ export default function HomePage() {
       {/* Main Tournament Section */}
       <div className="tournament-card w-[92%] mb-6">
         <div className="text-center mb-8">
-          <h1 className="text-2xl font-bold text-gray-800 mb-2">
-            Friday Badminton
-          </h1>
+          <div className="flex items-center justify-center gap-2">
+            <h1 className="text-2xl font-bold text-gray-800">
+              Friday Badminton
+            </h1>
+            <Link
+              href="/team"
+              className="text-[10px] font-bold uppercase tracking-wide bg-slate-800 text-white px-1.5 py-0.5 rounded"
+            >
+              Team
+            </Link>
+          </div>
         </div>
 
         <div className="space-y-4">
@@ -144,6 +152,24 @@ export default function HomePage() {
           >
             <button className="w-full bg-orange-500 text-white py-4 rounded-lg font-semibold text-lg hover:bg-orange-600 transition-colors">
               Partnership Statistics
+            </button>
+          </Link>
+
+          <Link 
+            href={`/superstars?year=${selectedYear}`}
+            className="block w-full"
+          >
+            <button className="w-full bg-amber-500 text-white py-4 rounded-lg font-semibold text-lg hover:bg-amber-600 transition-colors">
+              Superstars
+            </button>
+          </Link>
+
+          <Link 
+            href={`/spread?year=${selectedYear}`}
+            className="block w-full"
+          >
+            <button className="w-full bg-teal-600 text-white py-4 rounded-lg font-semibold text-lg hover:bg-teal-700 transition-colors">
+              Spread
             </button>
           </Link>
         </div>

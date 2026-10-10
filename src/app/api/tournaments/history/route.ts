@@ -10,7 +10,7 @@ export async function GET() {
     // Get all finalized tournaments ordered by tournament date (newest first)
     const rows = await sql<DbTournamentRow[]>`
       SELECT * FROM tournaments 
-      WHERE is_finalized = true 
+      WHERE is_finalized = true AND coalesce(type, 'weekly') <> 'team'
       ORDER BY date DESC
     `;
 

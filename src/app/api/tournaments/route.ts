@@ -11,7 +11,11 @@ export async function POST(req: NextRequest) {
     }
 
     // Enforce only one active tournament at a time
-    const active = await sql<{ c: number }[]>`select count(*)::int as c from tournaments where is_finalized=false`;
+    const active = await sql<{ c: number }[]>`
+      select count(*)::int as c
+      from tournaments
+      where is_finalized=false and coalesce(type, 'weekly') = 'weekly'
+    `;
     if ((active[0]?.c || 0) > 0) {
       return NextResponse.json({ error: 'active_tournament_exists' }, { status: 409 });
     }
@@ -21,20 +25,22 @@ export async function POST(req: NextRequest) {
     await sql`insert into tournaments (id, access_code, date, current_round, is_finalized)
       values (${t.id}, ${t.accessCode}, ${t.date}, ${t.currentRound}, ${t.isFinalized})`;
 
-    for (const p of t.players) {
-      await sql`insert into players (tournament_id, id, name, total_score)
-        values (${t.id}, ${p.id}, ${p.name}, ${p.totalScore})`;
-    }
-
-    for (const m of t.matches) {
-      await sql`insert into matches (
-        tournament_id, id, round, team_a_p1, team_a_p2, team_b_p1, team_b_p2,
-        score_a, score_b, completed
-      ) values (
-        ${t.id}, ${m.id}, ${m.round}, ${m.teamA.player1}, ${m.teamA.player2}, ${m.teamB.player1}, ${m.teamB.player2},
-        ${m.scoreA}, ${m.scoreB}, ${m.completed}
-      )`;
-    }
+    // Parallel inserts — was 22 sequential round-trips
+    await Promise.all([
+      ...t.players.map((p) =>
+        sql`insert into players (tournament_id, id, name, total_score)
+          values (${t.id}, ${p.id}, ${p.name}, ${p.totalScore})`
+      ),
+      ...t.matches.map((m) =>
+        sql`insert into matches (
+          tournament_id, id, round, team_a_p1, team_a_p2, team_b_p1, team_b_p2,
+          score_a, score_b, completed
+        ) values (
+          ${t.id}, ${m.id}, ${m.round}, ${m.teamA.player1}, ${m.teamA.player2}, ${m.teamB.player1}, ${m.teamB.player2},
+          ${m.scoreA}, ${m.scoreB}, ${m.completed}
+        )`
+      ),
+    ]);
 
     return NextResponse.json(t);
   } catch (e: any) {

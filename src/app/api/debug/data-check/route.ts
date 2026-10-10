@@ -7,9 +7,9 @@ export async function GET() {
     
     // Get all finalized tournaments with their dates
     const tournaments = await sql`
-      SELECT id, date, is_finalized, 
-             EXTRACT(YEAR FROM date::date) as year
-      FROM tournaments 
+      SELECT id, date, is_finalized,
+             substring(date from 1 for 4) as year
+      FROM tournaments
       WHERE is_finalized = true
       ORDER BY date DESC
     `;

@@ -1,19 +1,31 @@
 import { ensureSchema, sql, DbTournamentRow } from '@/lib/db';
-import { Tournament } from '@/lib/gameLogic';
+import { Tournament, TournamentType } from '@/lib/gameLogic';
+
+function asTournamentType(value: string | undefined): TournamentType {
+  return value === 'team' ? 'team' : 'weekly';
+}
+
+function scoreSlotCount(matches: { round: number }[]): number {
+  const maxRound = matches.reduce((max, match) => Math.max(max, Number(match.round || 1)), 0);
+  return Math.max(maxRound, 7);
+}
 
 export async function assembleTournament(id: string): Promise<Tournament | null> {
   await ensureSchema();
   const rows = await sql<DbTournamentRow[]>`select * from tournaments where id=${id} limit 1`;
   const tr = rows[0];
   if (!tr) return null;
-  const players = await sql<{ id: number; name: string; total_score: number }[]>`select * from players where tournament_id=${id} order by id asc`;
-  const matches = await sql<{ id: number; round: number; team_a_p1: number; team_a_p2: number; team_b_p1: number; team_b_p2: number; score_a: number | null; score_b: number | null; completed: boolean; winner_team?: string | null }[]>`select * from matches where tournament_id=${id} order by id asc`;
+  const [players, matches] = await Promise.all([
+    sql<{ id: number; name: string; total_score: number }[]>`select * from players where tournament_id=${id} order by id asc`,
+    sql<{ id: number; round: number; team_a_p1: number; team_a_p2: number; team_b_p1: number; team_b_p2: number; score_a: number | null; score_b: number | null; completed: boolean; winner_team?: string | null }[]>`select * from matches where tournament_id=${id} order by id asc`,
+  ]);
 
   // Build per-player, per-round scores from matches
+  const slots = scoreSlotCount(matches);
   const playerScoresByRound: Record<number, number[]> = {};
-  players.forEach((p: { id: number }) => { playerScoresByRound[p.id] = new Array(7).fill(0); });
+  players.forEach((p: { id: number }) => { playerScoresByRound[p.id] = new Array(slots).fill(0); });
   for (const m of matches) {
-    const r = Math.max(1, Math.min(7, Number(m.round || 1))) - 1;
+    const r = Math.max(1, Math.min(slots, Number(m.round || 1))) - 1;
     if (m.score_a != null) {
       if (playerScoresByRound[m.team_a_p1]) playerScoresByRound[m.team_a_p1][r] = m.score_a;
       if (playerScoresByRound[m.team_a_p2]) playerScoresByRound[m.team_a_p2][r] = m.score_a;
@@ -28,7 +40,7 @@ export async function assembleTournament(id: string): Promise<Tournament | null>
     accessCode: tr.access_code,
     date: tr.date,
     players: players.map((p: { id: number; name: string; total_score: number }) => {
-      const scores = playerScoresByRound[p.id] || new Array(7).fill(0);
+      const scores = playerScoresByRound[p.id] || new Array(slots).fill(0);
       const calculatedTotal = scores.reduce((sum, score) => sum + score, 0);
       return { id: p.id, name: p.name, scores, totalScore: calculatedTotal };
     }),
@@ -45,6 +57,7 @@ export async function assembleTournament(id: string): Promise<Tournament | null>
     currentRound: tr.current_round,
     isFinalized: tr.is_finalized,
     createdAt: new Date(tr.created_at),
+    type: asTournamentType(tr.type),
   } as Tournament;
 }
 

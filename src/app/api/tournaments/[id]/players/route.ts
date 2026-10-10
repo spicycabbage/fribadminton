@@ -25,11 +25,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ error: 'Invalid playerNames' }, { status: 400 });
     }
 
-    // Update each player's name by id 1..8
-    for (let i = 0; i < 8; i++) {
-      const idNum = i + 1;
-      await sql`update players set name=${playerNames[i]} where tournament_id=${id} and id=${idNum}`;
-    }
+    // Update each player's name by id 1..8 (parallel)
+    await Promise.all(
+      playerNames.map((name: string, i: number) =>
+        sql`update players set name=${name} where tournament_id=${id} and id=${i + 1}`
+      )
+    );
 
     const updated = await assembleTournament(id);
     if (!updated) {

@@ -7,7 +7,8 @@ export async function GET(_: Request, context: any) {
     const { params } = context || { params: { code: '' } };
     await ensureSchema();
     const rows = await sql<DbTournamentRow[]>`
-      select * from tournaments where access_code=${params.code} and is_finalized=false
+      select * from tournaments
+      where access_code=${params.code} and is_finalized=false and coalesce(type, 'weekly') = 'weekly'
       order by created_at desc limit 1`;
     const tr = rows[0];
     if (!tr) return NextResponse.json({ error: 'No active tournament' }, { status: 404 });

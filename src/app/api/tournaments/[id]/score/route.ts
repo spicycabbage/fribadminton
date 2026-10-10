@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { ensureSchema, sql } from '@/lib/db';
 import { assembleTournament } from '@/lib/tournamentRepo';
 import { validateScore } from '@/lib/gameLogic';
+import { analyticsCache } from '@/lib/cache';
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -12,48 +13,74 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ error: 'Invalid score' }, { status: 400 });
     }
 
-    const [match] = await sql<any[]>`select * from matches where tournament_id=${id} and id=${matchId} limit 1`;
+    const [match] = await sql<{ id: number; round: number }[]>`
+      select id, round from matches where tournament_id=${id} and id=${matchId} limit 1
+    `;
     if (!match) return NextResponse.json({ error: 'Match not found' }, { status: 404 });
 
-    // Update match
     const winner = Number(scoreA) === 21 ? 'A' : 'B';
-    await sql`update matches set score_a=${scoreA}, score_b=${scoreB}, completed=true, winner_team=${winner} where tournament_id=${id} and id=${matchId}`;
+    const round = match.round;
 
-    // Update player totals for that round
-    const round = match.round as number;
-    // Sum totals per player by summing their played matches in DB
-    // For simplicity, recompute totals by summing across rounds using matches table.
-    // Fetch all players
-    const players = await sql<any[]>`select id from players where tournament_id=${id}`;
-    for (const p of players) {
-      // Sum scores for this player across all matches
-      const rows = await sql<any[]>`
-        select coalesce(sum(
-          case when (team_a_p1=${p.id} or team_a_p2=${p.id}) then score_a
-               when (team_b_p1=${p.id} or team_b_p2=${p.id}) then score_b
-               else 0 end),0) as total
-        from matches where tournament_id=${id}`;
-      const total = Number(rows[0]?.total || 0);
-      await sql`update players set total_score=${total} where tournament_id=${id} and id=${p.id}`;
+    await sql`
+      update matches
+      set score_a=${scoreA}, score_b=${scoreB}, completed=true, winner_team=${winner}
+      where tournament_id=${id} and id=${matchId}
+    `;
+
+    // Recompute all player totals in one statement (was 16 round-trips)
+    await sql`
+      update players p
+      set total_score = coalesce((
+        select sum(
+          case
+            when m.team_a_p1 = p.id or m.team_a_p2 = p.id then coalesce(m.score_a, 0)
+            when m.team_b_p1 = p.id or m.team_b_p2 = p.id then coalesce(m.score_b, 0)
+            else 0
+          end
+        )
+        from matches m
+        where m.tournament_id = p.tournament_id
+      ), 0)
+      where p.tournament_id = ${id}
+    `;
+
+    // Advance round if this round is complete
+    const [{ incomplete }] = await sql<{ incomplete: number }[]>`
+      select count(*)::int as incomplete
+      from matches
+      where tournament_id=${id} and round=${round} and completed=false
+    `;
+    const [{ max_round }] = await sql<{ max_round: number }[]>`
+      select coalesce(max(round), 7)::int as max_round
+      from matches
+      where tournament_id=${id}
+    `;
+    if (incomplete === 0 && round < max_round) {
+      await sql`
+        update tournaments
+        set current_round = ${round + 1}
+        where id=${id} and current_round=${round}
+      `;
     }
 
-    // Check if round is complete and possibly advance current round
-    const currentRoundMatches = await sql<{ completed: boolean }[]>`select completed from matches where tournament_id=${id} and round=${round}`;
-    const roundCompleted = currentRoundMatches.every((m: { completed: boolean }) => m.completed === true);
-    if (roundCompleted) {
-      const [trow] = await sql<any[]>`select current_round from tournaments where id=${id}`;
-      const currentRound = Number(trow?.current_round || 1);
-      if (currentRound === round && currentRound < 7) {
-        await sql`update tournaments set current_round=${currentRound + 1} where id=${id}`;
-      }
+    const [meta] = await sql<{ type: string | null; is_finalized: boolean }[]>`
+      select type, is_finalized from tournaments where id=${id} limit 1
+    `;
+    const [{ remaining }] = await sql<{ remaining: number }[]>`
+      select count(*)::int as remaining
+      from matches
+      where tournament_id=${id} and completed=false
+    `;
+    if (meta?.type === 'team' && remaining === 0 && !meta.is_finalized) {
+      await sql`update tournaments set is_finalized=true where id=${id}`;
+      analyticsCache.clear();
+    } else if (meta?.type === 'team' && meta.is_finalized) {
+      analyticsCache.clear();
     }
 
-    // Return updated tournament
     const updated = await assembleTournament(id);
     return NextResponse.json(updated);
   } catch (e: any) {
     return NextResponse.json({ error: e.message || 'Server error' }, { status: 500 });
   }
 }
-
-

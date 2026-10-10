@@ -7,6 +7,8 @@
   html {
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
+    /* The result makes the page scroll. Reserve the bar so the column does not jump sideways. */
+    scrollbar-gutter: stable;
   }
   
   body {

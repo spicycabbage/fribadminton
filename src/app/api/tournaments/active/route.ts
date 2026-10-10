@@ -6,7 +6,7 @@ export async function GET() {
     await ensureSchema();
     const rows = await sql<{ id: string; access_code: string }[]>`
       select id, access_code from tournaments
-      where is_finalized=false
+      where is_finalized=false and coalesce(type, 'weekly') = 'weekly'
       order by created_at desc
       limit 1`;
     const t = rows[0] || null;

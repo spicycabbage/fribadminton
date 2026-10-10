@@ -19,6 +19,7 @@ export function ensureSchema(): Promise<void> {
       date text not null,
       current_round int not null default 1,
       is_finalized boolean not null default false,
+      type text not null default 'weekly',
       created_at timestamptz not null default now()
     )`;
 
@@ -54,15 +55,25 @@ export function ensureSchema(): Promise<void> {
       // Column might already exist, ignore error
     }
 
+    try {
+      await sql`alter table tournaments add column if not exists type text not null default 'weekly'`;
+    } catch (e) {
+      // Column might already exist, ignore error
+    }
+
     // Add performance indexes (safe - no data changes)
     try {
       await sql`create index if not exists idx_players_tournament_name on players(tournament_id, name)`;
+      await sql`create index if not exists idx_players_name on players(name)`;
       await sql`create index if not exists idx_matches_tournament_completed on matches(tournament_id, completed)`;
-      await sql`create index if not exists idx_matches_players on matches(tournament_id, team_a_p1, team_a_p2, team_b_p1, team_b_p2)`;
+      await sql`create index if not exists idx_matches_tournament_round on matches(tournament_id, round)`;
+      await sql`create index if not exists idx_matches_completed_winner on matches(completed, winner_team) where completed = true`;
       await sql`create index if not exists idx_tournaments_finalized on tournaments(is_finalized)`;
+      await sql`create index if not exists idx_tournaments_access_code on tournaments(access_code)`;
       await sql`create index if not exists idx_matches_winner on matches(tournament_id, winner_team, completed)`;
       await sql`create index if not exists idx_tournaments_date on tournaments(date)`;
       await sql`create index if not exists idx_tournaments_finalized_date on tournaments(is_finalized, date)`;
+      await sql`create index if not exists idx_tournaments_type on tournaments(type)`;
     } catch (e) {
       // Indexes might already exist, ignore error
     }
@@ -77,6 +88,7 @@ export type DbTournamentRow = {
   current_round: number;
   is_finalized: boolean;
   created_at: string;
+  type?: string;
 };
 
 
