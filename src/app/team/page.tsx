@@ -8,6 +8,7 @@ import {
   CURRENT_TEAM_EVENT_ID,
   getPlayerMatchSummary,
   getSittingOut,
+  getTeamEventConfig,
   getTeamEventTitle,
   getTeamRoundNote,
   getTeamStandings,
@@ -209,6 +210,8 @@ export default function TeamPage() {
     );
   }
 
+  const eventConfig = getTeamEventConfig(tournament.id);
+  const useThreeColumns = eventConfig.courts >= 5;
   const eventTitle = getTeamEventTitle(tournament.id, tournament.date);
   const allMatchesComplete =
     tournament.matches.length > 0 && tournament.matches.every((m) => m.completed);
@@ -220,9 +223,9 @@ export default function TeamPage() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-white safe-area-inset-top safe-area-inset-bottom">
-      <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
+      <div className="max-w-7xl mx-auto px-3 sm:px-4 lg:px-6 py-3 sm:py-4">
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 mb-4 sm:mb-6">
+        <div className="flex items-center justify-between gap-2 mb-3 sm:mb-4">
           <Link
             href="/"
             className="text-xs sm:text-sm font-medium text-slate-300 hover:text-white shrink-0 py-1"
@@ -257,7 +260,7 @@ export default function TeamPage() {
         </div>
 
         {/* Team Standings */}
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 mb-4 sm:mb-5">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 mb-3.5 sm:mb-4">
           <TeamScoreBox
             label="Team A"
             wins={standings.winsA}
@@ -283,7 +286,7 @@ export default function TeamPage() {
         </div>
 
         {/* Round Selector + Summary Toggle */}
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-2 mb-4 sm:mb-6">
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-2 mb-3.5 sm:mb-4">
           <div className="flex flex-wrap items-center justify-center gap-1 min-[400px]:gap-1.5 sm:gap-2">
             {Array.from({ length: totalRounds }, (_, i) => i + 1).map((round) => {
               const status = getRoundStatus(round);
@@ -393,20 +396,25 @@ export default function TeamPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+            <div
+              className={`grid grid-cols-1 ${
+                useThreeColumns ? 'md:grid-cols-3' : 'md:grid-cols-2'
+              } gap-3`}
+            >
               {roundMatches.map((match, index) => (
                 <TeamMatchCard
                   key={`${tournament.id}-${match.id}`}
                   court={index + 1}
                   match={match}
                   tournament={tournament}
+                  compact={useThreeColumns}
                   onScoreUpdate={handleScoreUpdate}
                   onPlayerClick={setSelectedPlayerId}
                 />
               ))}
             </div>
 
-            <div className="mt-4 sm:mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-4 text-xs sm:text-sm text-slate-400">
+            <div className="mt-3.5 sm:mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-4 text-xs sm:text-sm text-slate-400">
               <div className="rounded-xl border border-blue-400/20 bg-blue-500/5 px-3.5 py-2.5 flex items-center gap-1.5 flex-wrap">
                 <span className="font-semibold text-slate-300 mr-0.5">Sitting A:</span>
                 {sitting.teamA.length === 0
@@ -474,7 +482,7 @@ function TeamScoreBox({
 
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl border px-3.5 py-3 sm:px-5 sm:py-4 ${box} ${
+      className={`relative overflow-hidden rounded-2xl border px-3.5 py-2.5 sm:px-5 sm:py-3.5 ${box} ${
         isWinner ? 'ring-2 ring-amber-300' : ''
       }`}
     >
@@ -490,7 +498,7 @@ function TeamScoreBox({
             <h2 className="text-lg sm:text-2xl font-bold tracking-tight truncate">{label}</h2>
           </div>
           <div
-            className={`${winBox} min-w-[52px] sm:min-w-[64px] rounded-xl px-2.5 py-1.5 sm:px-4 sm:py-2 text-center shadow-lg shrink-0`}
+            className={`${winBox} min-w-[52px] sm:min-w-[64px] rounded-xl px-2.5 py-1.5 sm:px-4 sm:py-1.5 text-center shadow-lg shrink-0`}
           >
             <div className="text-[9px] sm:text-[10px] uppercase tracking-widest opacity-80">
               Wins
@@ -500,7 +508,7 @@ function TeamScoreBox({
             </div>
           </div>
         </div>
-        <div className="mt-2 sm:mt-3 text-slate-300 flex items-baseline justify-between sm:justify-start">
+        <div className="mt-1.5 sm:mt-2 text-slate-300 flex items-baseline justify-between sm:justify-start">
           <span className="text-[11px] sm:text-xs uppercase tracking-wider sm:mr-2">Points</span>
           <span className="text-base sm:text-xl font-semibold text-white tabular-nums">
             {points}
@@ -515,12 +523,14 @@ function TeamMatchCard({
   court,
   match,
   tournament,
+  compact = false,
   onScoreUpdate,
   onPlayerClick,
 }: {
   court: number;
   match: Match;
   tournament: Tournament;
+  compact?: boolean;
   onScoreUpdate: (matchId: number, scoreA: number, scoreB: number) => void;
   onPlayerClick: (playerId: number) => void;
 }) {
@@ -555,15 +565,19 @@ function TeamMatchCard({
     onScoreUpdate(match.id, a, b);
   };
 
+  const inputSizeClass = compact
+    ? 'w-14 h-11 md:w-12 md:h-10 lg:w-14 lg:h-11 text-xl'
+    : 'w-14 h-11 sm:w-16 sm:h-12 text-xl sm:text-2xl';
+
   return (
     <div
-      className={`h-full rounded-2xl border p-3.5 sm:p-4 ${
+      className={`flex flex-col h-full rounded-2xl border p-3 sm:p-3.5 ${
         match.completed
           ? 'bg-emerald-500/10 border-emerald-400/40'
           : 'bg-white/5 border-white/10'
       }`}
     >
-      <div className="flex items-center justify-between mb-2.5 sm:mb-3">
+      <div className="flex items-center justify-between mb-2">
         <div className="text-xs uppercase tracking-widest text-slate-400 font-semibold">
           Court {court}
         </div>
@@ -577,6 +591,7 @@ function TeamMatchCard({
           { id: match.teamA.player1, name: getName(match.teamA.player1) },
           { id: match.teamA.player2, name: getName(match.teamA.player2) },
         ]}
+        compact={compact}
         onPlayerClick={onPlayerClick}
         score={
           <input
@@ -587,7 +602,7 @@ function TeamMatchCard({
             min={0}
             max={21}
             inputMode="numeric"
-            className="w-14 h-11 sm:w-16 sm:h-12 shrink-0 text-center text-xl sm:text-2xl font-bold rounded-lg bg-slate-900 border border-white/20 focus:outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            className={`${inputSizeClass} shrink-0 text-center font-bold rounded-lg bg-slate-900 border border-white/20 focus:outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
           />
         }
         accent="blue"
@@ -598,6 +613,7 @@ function TeamMatchCard({
           { id: match.teamB.player1, name: getName(match.teamB.player1) },
           { id: match.teamB.player2, name: getName(match.teamB.player2) },
         ]}
+        compact={compact}
         onPlayerClick={onPlayerClick}
         score={
           <input
@@ -608,36 +624,34 @@ function TeamMatchCard({
             min={0}
             max={21}
             inputMode="numeric"
-            className="w-14 h-11 sm:w-16 sm:h-12 shrink-0 text-center text-xl sm:text-2xl font-bold rounded-lg bg-slate-900 border border-white/20 focus:outline-none focus:border-rose-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            className={`${inputSizeClass} shrink-0 text-center font-bold rounded-lg bg-slate-900 border border-white/20 focus:outline-none focus:border-rose-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
           />
         }
         accent="red"
       />
 
-      <p
-        className={
-          showValidation
-            ? 'mt-2.5 text-xs sm:text-sm text-rose-300'
-            : 'hidden md:block md:mt-2.5 md:text-sm md:h-5 md:invisible'
-        }
-      >
-        One side must be exactly 21, the other under 21.
-      </p>
+      {showValidation && (
+        <p className="mt-2 text-xs text-rose-300">
+          One side must be exactly 21, the other under 21.
+        </p>
+      )}
 
-      <button
-        type="button"
-        onClick={handleSubmit}
-        disabled={!isValid}
-        className={`mt-2.5 md:mt-2 w-full h-10 sm:h-11 rounded-lg text-sm sm:text-base font-semibold transition-colors ${
-          isValid
-            ? match.completed
-              ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
-              : 'bg-emerald-500 text-white hover:bg-emerald-400'
-            : 'bg-white/10 text-slate-500 cursor-not-allowed'
-        }`}
-      >
-        {match.completed ? 'Edit' : 'Submit'}
-      </button>
+      <div className="mt-auto pt-2.5">
+        <button
+          type="button"
+          onClick={handleSubmit}
+          disabled={!isValid}
+          className={`w-full h-10 rounded-lg text-sm sm:text-base font-semibold transition-colors ${
+            isValid
+              ? match.completed
+                ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                : 'bg-emerald-500 text-white hover:bg-emerald-400'
+              : 'bg-white/10 text-slate-500 cursor-not-allowed'
+          }`}
+        >
+          {match.completed ? 'Edit' : 'Submit'}
+        </button>
+      </div>
     </div>
   );
 }
@@ -646,30 +660,35 @@ function TeamRow({
   players,
   score,
   accent,
+  compact = false,
   onPlayerClick,
 }: {
   players: { id: number; name: string }[];
   score: ReactNode;
   accent: 'blue' | 'red';
+  compact?: boolean;
   onPlayerClick: (playerId: number) => void;
 }) {
   const chip =
     accent === 'blue' ? 'bg-blue-600 hover:bg-blue-500' : 'bg-rose-600 hover:bg-rose-500';
   const row = accent === 'blue' ? 'bg-blue-500/15' : 'bg-rose-500/15';
+  const pillClass = compact
+    ? 'px-2.5 py-1.5 xl:px-3 rounded-lg text-sm min-[390px]:text-base md:text-sm lg:text-base xl:text-lg font-bold leading-snug'
+    : 'px-2.5 py-1.5 sm:px-3.5 sm:py-2 lg:px-4 lg:py-2 rounded-lg text-sm sm:text-base lg:text-xl font-bold leading-snug';
 
   return (
     <div
-      className={`flex items-center justify-between rounded-xl px-3 py-2.5 sm:px-4 sm:py-3 ${row} ${
-        accent === 'red' ? 'mt-2.5 sm:mt-3' : ''
+      className={`flex items-center justify-between rounded-xl px-2.5 py-2 sm:px-3 sm:py-2.5 ${row} ${
+        accent === 'red' ? 'mt-2' : ''
       }`}
     >
-      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 flex-1 min-w-0 mr-2.5 sm:mr-4">
+      <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0 mr-2">
         {players.map((player) => (
           <button
             key={player.id}
             type="button"
             onClick={() => onPlayerClick(player.id)}
-            className={`${chip} px-2.5 py-1.5 sm:px-3.5 sm:py-2 lg:px-4 lg:py-2 rounded-lg text-sm sm:text-base lg:text-xl font-bold leading-snug transition-colors`}
+            className={`${chip} ${pillClass} transition-colors`}
           >
             {player.name}
           </button>
