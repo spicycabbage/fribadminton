@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ensureSchema, sql } from '@/lib/db';
 import { analyticsCache, CACHE_KEYS, CACHE_TTL } from '@/lib/cache';
+import { TEAM_A_NAMES, TEAM_B_NAMES } from '@/lib/teamTournament';
 import {
   filterSpreadMatches,
   listSpreadPlayers,
@@ -19,11 +20,13 @@ type SpreadMatchRow = {
   b2: string;
 };
 
+const ROSTER_PLAYERS_CACHE_KEY = 'spread-roster-players';
+
 async function loadMatches(): Promise<SpreadMatch[]> {
   const cached = analyticsCache.get<SpreadMatch[]>(CACHE_KEYS.SPREAD_MATCHES);
   if (cached) return cached;
 
-  const rows = await sql<SpreadMatchRow[]>`
+  const rows: SpreadMatchRow[] = await sql`
     SELECT
       t.date,
       m.score_a,
@@ -48,11 +51,11 @@ async function loadMatches(): Promise<SpreadMatch[]> {
 
   const matches = rows
     .map((row: SpreadMatchRow) => ({
-      date: String(row.date),
-      a1: row.a1,
-      a2: row.a2,
-      b1: row.b1,
-      b2: row.b2,
+      date: String(row.date).slice(0, 10),
+      a1: String(row.a1).trim(),
+      a2: String(row.a2).trim(),
+      b1: String(row.b1).trim(),
+      b2: String(row.b2).trim(),
       scoreA: Number(row.score_a),
       scoreB: Number(row.score_b),
     }))
@@ -65,6 +68,26 @@ async function loadMatches(): Promise<SpreadMatch[]> {
 
   analyticsCache.set(CACHE_KEYS.SPREAD_MATCHES, matches, CACHE_TTL);
   return matches;
+}
+
+async function loadRosterPlayers(): Promise<string[]> {
+  const cached = analyticsCache.get<string[]>(ROSTER_PLAYERS_CACHE_KEY);
+  if (cached) return cached;
+
+  type NameRow = { name: string };
+  const rows: NameRow[] = await sql`
+    SELECT DISTINCT name
+    FROM players
+    ORDER BY name ASC
+  `;
+  const names = [
+    ...rows.map((r: NameRow) => String(r.name).trim()),
+    ...TEAM_A_NAMES,
+    ...TEAM_B_NAMES,
+  ].filter(Boolean);
+
+  analyticsCache.set(ROSTER_PLAYERS_CACHE_KEY, names, CACHE_TTL);
+  return names;
 }
 
 export async function GET(request: NextRequest) {
@@ -82,13 +105,18 @@ export async function GET(request: NextRequest) {
     const picked = [a1, a2, b1, b2];
     const anyPicked = picked.some((name) => name);
     if (!anyPicked) {
-      return NextResponse.json({ players: listSpreadPlayers(matches) });
+      const extraPlayers = year === 'all' || Number(year) >= 2026 ? await loadRosterPlayers() : [];
+      return NextResponse.json({ players: listSpreadPlayers(matches, extraPlayers) });
     }
     if (picked.some((name) => !name)) {
       return NextResponse.json({ error: 'Pick four players.' }, { status: 400 });
     }
 
-    const prediction = predictSpread(matches, [a1 as string, a2 as string], [b1 as string, b2 as string]);
+    const prediction = predictSpread(
+      matches,
+      [a1 as string, a2 as string],
+      [b1 as string, b2 as string]
+    );
     return NextResponse.json(prediction);
   } catch (error) {
     if (error instanceof SpreadInputError) {

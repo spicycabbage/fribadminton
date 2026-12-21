@@ -4,18 +4,22 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { ChevronLeftIcon, ScaleIcon } from '@heroicons/react/24/outline';
-import { CheckIcon } from '@heroicons/react/24/solid';
 import { type SpreadFactors, type SpreadPrediction } from '@/lib/spread';
 
 const FACTOR_ROWS: { key: keyof SpreadFactors; label: string }[] = [
-  { key: 'individual', label: 'Records' },
+  { key: 'individual', label: 'Player skill' },
   { key: 'chemistry', label: 'Chemistry' },
   { key: 'recentForm', label: 'Recent form' },
-  { key: 'rematch', label: 'Prior meetings' },
+  { key: 'rematch', label: 'Matchup history' },
 ];
 
 function optionsFor(players: string[], current: string, taken: Set<string>): string[] {
   return players.filter((player) => player === current || !taken.has(player));
+}
+
+function fmtRating(value: number): string {
+  if (value > 0) return `+${value.toFixed(1)}`;
+  return value.toFixed(1);
 }
 
 function SpreadContent() {
@@ -102,6 +106,13 @@ function SpreadContent() {
     clearLine();
   };
 
+  const spreadLabel = (() => {
+    if (!line) return '';
+    if (line.favorite === 'pickem') return "Pick'em (Even · typical 21–19)";
+    const favNames = line.favorite === 'A' ? `${a1} & ${a2}` : `${b1} & ${b2}`;
+    return `${favNames} -${Math.abs(line.modelMargin).toFixed(1)}`;
+  })();
+
   return (
     <div className="mobile-container bg-blue-600 min-h-screen safe-area-inset-top safe-area-inset-bottom">
       <div className="bg-white mx-[4%] mt-[4%] rounded-t-xl px-4 py-3 flex items-center">
@@ -174,7 +185,7 @@ function SpreadContent() {
                 disabled={!ready || loading}
                 className="w-full bg-teal-600 text-white py-3 rounded-lg font-semibold hover:bg-teal-700 transition-colors disabled:bg-gray-400 disabled:cursor-not-allowed"
               >
-                Project score
+                {loading ? 'Projecting...' : 'Project score'}
               </button>
             </div>
           )}
@@ -187,12 +198,29 @@ function SpreadContent() {
 
           {line && (
             <div className="mt-6">
+              {/* Spread Line & Data Confidence Banner */}
+              <div className="mb-3 flex items-center justify-between gap-2 rounded-lg bg-slate-900 px-3.5 py-2.5 text-white">
+                <div className="min-w-0">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Projected Spread
+                  </div>
+                  <div className="text-sm font-bold truncate">{spreadLabel}</div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Data Depth
+                  </div>
+                  <div className="text-sm font-bold text-teal-300">{line.confidence}%</div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-2 mb-4">
                 <ResultSide
                   names={`${a1} & ${a2}`}
                   score={line.favorite === 'pickem' ? null : line.scoreA}
                   winPct={line.winProbabilityA}
                   wins={line.favorite === 'A'}
+                  isPickem={line.favorite === 'pickem'}
                   tone="a"
                 />
                 <ResultSide
@@ -200,6 +228,7 @@ function SpreadContent() {
                   score={line.favorite === 'pickem' ? null : line.scoreB}
                   winPct={100 - line.winProbabilityA}
                   wins={line.favorite === 'B'}
+                  isPickem={line.favorite === 'pickem'}
                   tone="b"
                 />
               </div>
@@ -207,11 +236,11 @@ function SpreadContent() {
               <table className="w-full text-sm mb-4">
                 <thead>
                   <tr className="text-[11px] uppercase tracking-wide">
-                    <th className="py-1" />
-                    <th className="py-1 px-1 text-center font-semibold text-blue-700 w-[34%]">
+                    <th className="py-1 text-left font-semibold text-gray-500">Edge (pts)</th>
+                    <th className="py-1 px-1 text-center font-semibold text-blue-700 w-[33%]">
                       {a1} & {a2}
                     </th>
-                    <th className="py-1 px-1 text-center font-semibold text-red-700 w-[34%]">
+                    <th className="py-1 px-1 text-center font-semibold text-red-700 w-[33%]">
                       {b1} & {b2}
                     </th>
                   </tr>
@@ -219,15 +248,28 @@ function SpreadContent() {
                 <tbody>
                   {FACTOR_ROWS.map((row) => {
                     const value = line.factors[row.key];
-                    const side = Math.abs(value) < 0.05 ? 'even' : value > 0 ? 'a' : 'b';
+                    const side = Math.abs(value) < 0.15 ? 'even' : value > 0 ? 'a' : 'b';
+                    const edgeText = `+${Math.abs(value).toFixed(1)}`;
                     return (
                       <tr key={row.key} className="border-t border-gray-100">
                         <td className="py-2 text-gray-600">{row.label}</td>
-                        <td className="py-2 text-center">
-                          {side === 'a' ? <CategoryCheck /> : null}
+                        <td className="py-2 text-center font-semibold tabular-nums">
+                          {side === 'a' ? (
+                            <span className="inline-block rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
+                              {edgeText}
+                            </span>
+                          ) : (
+                            <span className="text-gray-300">—</span>
+                          )}
                         </td>
-                        <td className="py-2 text-center">
-                          {side === 'b' ? <CategoryCheck /> : null}
+                        <td className="py-2 text-center font-semibold tabular-nums">
+                          {side === 'b' ? (
+                            <span className="inline-block rounded bg-red-50 px-2 py-0.5 text-xs text-red-700">
+                              {edgeText}
+                            </span>
+                          ) : (
+                            <span className="text-gray-300">—</span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -235,11 +277,45 @@ function SpreadContent() {
                 </tbody>
               </table>
 
+              {line.playerRatings && (
+                <div className="mb-3 rounded-lg bg-gray-50 border border-gray-200 px-3 py-2.5 text-xs text-gray-700 space-y-1">
+                  <div className="font-semibold text-gray-500 uppercase tracking-wide text-[10px]">
+                    Adjusted Player Ratings (vs avg opponent & partner)
+                  </div>
+                  <div className="flex justify-between">
+                    <span>
+                      <strong className="text-blue-700">{a1}</strong> {fmtRating(line.playerRatings.a1)} ({line.sample.a1}g)
+                    </span>
+                    <span>
+                      <strong className="text-blue-700">{a2}</strong> {fmtRating(line.playerRatings.a2)} ({line.sample.a2}g)
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>
+                      <strong className="text-red-700">{b1}</strong> {fmtRating(line.playerRatings.b1)} ({line.sample.b1}g)
+                    </span>
+                    <span>
+                      <strong className="text-red-700">{b2}</strong> {fmtRating(line.playerRatings.b2)} ({line.sample.b2}g)
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {line.notes && line.notes.length > 0 && (
+                <ul className="mb-3 space-y-1 text-xs text-gray-600 list-disc pl-4">
+                  {line.notes.map((note, idx) => (
+                    <li key={idx}>{note}</li>
+                  ))}
+                </ul>
+              )}
+
               <p className="text-xs text-gray-500 leading-relaxed">
-                {a1} {line.sample.a1} games, {a2} {line.sample.a2}. {b1} {line.sample.b1}, {b2} {line.sample.b2}.
-                <br />
-                As pairs: {line.sample.pairA} game{line.sample.pairA === 1 ? '' : 's'} vs {line.sample.pairB}.
-                This matchup: {line.sample.rematch === 0 ? 'never' : `${line.sample.rematch} time${line.sample.rematch === 1 ? '' : 's'}`}.
+                As pairs: {line.sample.pairA} game{line.sample.pairA === 1 ? '' : 's'} together vs{' '}
+                {line.sample.pairB}. Exact 4-player matchup:{' '}
+                {line.sample.rematch === 0
+                  ? 'never'
+                  : `${line.sample.rematch} time${line.sample.rematch === 1 ? '' : 's'}`}
+                .
               </p>
             </div>
           )}
@@ -249,31 +325,29 @@ function SpreadContent() {
   );
 }
 
-function CategoryCheck() {
-  return <CheckIcon className="w-5 h-5 inline-block text-teal-600" aria-hidden="true" />;
-}
-
 function ResultSide({
   names,
   score,
   winPct,
   wins,
+  isPickem,
   tone,
 }: {
   names: string;
   score: number | null;
   winPct: number;
   wins: boolean;
+  isPickem: boolean;
   tone: 'a' | 'b';
 }) {
   const box = tone === 'a' ? 'bg-blue-50 border-blue-200' : 'bg-red-50 border-red-200';
   return (
     <div className={`rounded-lg border p-3 text-center ${box} ${wins ? 'ring-2 ring-teal-500' : ''}`}>
       <div className="text-[11px] font-semibold uppercase tracking-wide text-teal-700 h-4">
-        {wins ? 'Favored' : ''}
+        {wins ? 'Favored' : isPickem ? 'Toss-up' : ''}
       </div>
       <div className="text-sm font-semibold text-gray-800 leading-tight">{names}</div>
-      <div className="text-3xl font-bold text-gray-900 mt-1">{score ?? '–'}</div>
+      <div className="text-3xl font-bold text-gray-900 mt-1">{score ?? 'Even'}</div>
       <div className="text-xs text-gray-600 mt-1">{winPct}% to win</div>
     </div>
   );
