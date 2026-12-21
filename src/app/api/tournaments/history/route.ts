@@ -7,10 +7,12 @@ export async function GET() {
   try {
     await ensureSchema();
     
-    // Get all finalized tournaments ordered by tournament date (newest first)
+    // Ranked results only. Team nights and the 12-player special stay out;
+    // their games still count because analytics only require is_finalized.
     const rows = await sql<DbTournamentRow[]>`
       SELECT * FROM tournaments 
-      WHERE is_finalized = true AND coalesce(type, 'weekly') <> 'team'
+      WHERE is_finalized = true
+        AND coalesce(type, 'weekly') NOT IN ('team', 'special')
       ORDER BY date DESC
     `;
 

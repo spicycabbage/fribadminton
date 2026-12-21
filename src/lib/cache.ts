@@ -64,6 +64,7 @@ export const CACHE_KEYS = {
   PARTNERSHIP_STATS: (player1: string, player2: string) => `partnership:${player1}:${player2}`,
   ALL_PLAYERS: 'all-players',
   SPREAD_MATCHES: 'spread-matches',
+  TOONIE_FIELD: 'toonie-field',
 };
 
 // Cache TTL (5 minutes)

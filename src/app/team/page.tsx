@@ -1,51 +1,119 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { TrophyIcon } from '@heroicons/react/24/solid';
 import { Match, Tournament, updateMatchScore, validateScore } from '@/lib/gameLogic';
 import {
+  CURRENT_TEAM_EVENT_ID,
   getPlayerMatchSummary,
   getSittingOut,
+  getTeamEventTitle,
+  getTeamRoundNote,
   getTeamStandings,
+  getTotalTeamRounds,
   teamDisplayName,
   type PlayerMatchRow,
   type PlayerRoundResult,
+  type TeamEventSummary,
 } from '@/lib/teamTournament';
+
+type TeamApiResponse = Tournament & {
+  title?: string;
+  events?: TeamEventSummary[];
+};
 
 export default function TeamPage() {
   const [tournament, setTournament] = useState<Tournament | null>(null);
+  const [events, setEvents] = useState<TeamEventSummary[]>([]);
+  const [selectedEventId, setSelectedEventId] = useState<string>(CURRENT_TEAM_EVENT_ID);
   const [loading, setLoading] = useState(true);
+  const [switchingEvent, setSwitchingEvent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedRound, setSelectedRound] = useState(1);
   const [showSummary, setShowSummary] = useState(false);
   const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
+  const pendingSavesRef = useRef(0);
 
-  useEffect(() => {
-    let ignore = false;
-    (async () => {
+  const fetchEvent = useCallback(
+    async (eventId: string, mode: 'initial' | 'switch' | 'poll') => {
+      if (mode === 'poll' && pendingSavesRef.current > 0) return;
+      if (mode === 'initial') setLoading(true);
+      if (mode === 'switch') setSwitchingEvent(true);
+
       try {
-        const res = await fetch('/api/team', { cache: 'no-store' });
+        const query = eventId ? `?id=${encodeURIComponent(eventId)}` : '';
+        const res = await fetch(`/api/team${query}`, { cache: 'no-store' });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
           throw new Error(data.error || 'Failed to load team tournament');
         }
-        const data = await res.json();
-        if (!ignore) {
-          setTournament(data);
+        const data: TeamApiResponse = await res.json();
+        if (mode === 'poll' && pendingSavesRef.current > 0) return;
+
+        setTournament(data);
+        if (Array.isArray(data.events)) {
+          setEvents(data.events);
+        }
+        if (mode !== 'poll') {
           setSelectedRound(data.currentRound || 1);
+          setError(null);
         }
       } catch (e: any) {
-        if (!ignore) setError(e.message || 'Failed to load');
+        if (mode !== 'poll') {
+          setError(e.message || 'Failed to load');
+        }
       } finally {
-        if (!ignore) setLoading(false);
+        if (mode === 'initial') setLoading(false);
+        if (mode === 'switch') setSwitchingEvent(false);
       }
-    })();
-    return () => { ignore = true; };
-  }, []);
+    },
+    []
+  );
+
+  useEffect(() => {
+    fetchEvent(CURRENT_TEAM_EVENT_ID, 'initial');
+  }, [fetchEvent]);
+
+  // Keep phones and iPads in sync during active play
+  useEffect(() => {
+    if (!tournament || tournament.isFinalized) return;
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        fetchEvent(selectedEventId, 'poll');
+      }
+    };
+
+    const interval = window.setInterval(refreshIfVisible, 12000);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    window.addEventListener('focus', refreshIfVisible);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+      window.removeEventListener('focus', refreshIfVisible);
+    };
+  }, [tournament?.id, tournament?.isFinalized, selectedEventId, fetchEvent]);
+
+  const handleEventChange = (nextEventId: string) => {
+    if (nextEventId === selectedEventId) return;
+    setSelectedEventId(nextEventId);
+    setSelectedPlayerId(null);
+    setShowSummary(false);
+    fetchEvent(nextEventId, 'switch');
+  };
+
+  const totalRounds = useMemo(
+    () => (tournament ? getTotalTeamRounds(tournament) : 9),
+    [tournament]
+  );
 
   const standings = useMemo(
-    () => (tournament ? getTeamStandings(tournament) : { winsA: 0, winsB: 0, pointsA: 0, pointsB: 0 }),
+    () =>
+      tournament
+        ? getTeamStandings(tournament)
+        : { winsA: 0, winsB: 0, pointsA: 0, pointsB: 0 },
     [tournament]
   );
 
@@ -70,20 +138,39 @@ export default function TeamPage() {
     [tournament, selectedRound]
   );
 
-  const getRoundStatus = useCallback((round: number) => {
-    if (!tournament) return 'pending';
-    const matches = tournament.matches.filter((m) => m.round === round);
-    const allCompleted = matches.length > 0 && matches.every((m) => m.completed);
-    if (round === tournament.currentRound && !allCompleted) return 'current';
-    if (allCompleted) return 'completed';
-    return 'pending';
-  }, [tournament]);
+  const roundNote = useMemo(
+    () => (tournament ? getTeamRoundNote(tournament, selectedRound) : null),
+    [tournament, selectedRound]
+  );
+
+  const getRoundStatus = useCallback(
+    (round: number) => {
+      if (!tournament) return 'pending';
+      const matches = tournament.matches.filter((m) => m.round === round);
+      const allCompleted = matches.length > 0 && matches.every((m) => m.completed);
+      if (round === tournament.currentRound && !allCompleted) return 'current';
+      if (allCompleted) return 'completed';
+      return 'pending';
+    },
+    [tournament]
+  );
 
   const handleScoreUpdate = async (matchId: number, scoreA: number, scoreB: number) => {
     if (!tournament) return;
-    const updated = updateMatchScore(tournament, matchId, scoreA, scoreB, true);
-    setTournament(updated);
+    const optimistic = updateMatchScore(
+      {
+        ...tournament,
+        players: tournament.players.map((p) => ({ ...p, scores: [...p.scores] })),
+        matches: tournament.matches.map((m) => ({ ...m })),
+      },
+      matchId,
+      scoreA,
+      scoreB,
+      true
+    );
+    setTournament(optimistic);
 
+    pendingSavesRef.current += 1;
     try {
       const res = await fetch(`/api/tournaments/${tournament.id}/score`, {
         method: 'POST',
@@ -96,48 +183,88 @@ export default function TeamPage() {
       }
     } catch (e) {
       console.error('Failed to save team score', e);
+    } finally {
+      pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
     }
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
-        <p className="text-white text-xl">Loading team tournament...</p>
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
+        <p className="text-white text-lg sm:text-xl">Loading team tournament...</p>
       </div>
     );
   }
 
   if (error || !tournament) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center px-4">
         <div className="text-center text-white">
-          <p className="text-xl mb-4">{error || 'Tournament not found'}</p>
-          <Link href="/" className="underline text-blue-300">Back home</Link>
+          <p className="text-lg sm:text-xl mb-4">{error || 'Tournament not found'}</p>
+          <Link href="/" className="underline text-blue-300">
+            Back home
+          </Link>
         </div>
       </div>
     );
   }
 
+  const eventTitle = getTeamEventTitle(tournament.id, tournament.date);
+  const allMatchesComplete =
+    tournament.matches.length > 0 && tournament.matches.every((m) => m.completed);
+  const liveRoundReady =
+    !showSummary &&
+    !allMatchesComplete &&
+    selectedRound !== tournament.currentRound &&
+    getRoundStatus(tournament.currentRound) === 'current';
+
   return (
-    <div className="min-h-screen bg-slate-950 text-white">
-      <div className="max-w-6xl mx-auto px-6 py-6">
-        <div className="flex items-center justify-between mb-6">
-          <Link href="/" className="text-sm text-slate-300 hover:text-white">
+    <div className="min-h-screen bg-slate-950 text-white safe-area-inset-top safe-area-inset-bottom">
+      <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-2 mb-4 sm:mb-6">
+          <Link
+            href="/"
+            className="text-xs sm:text-sm font-medium text-slate-300 hover:text-white shrink-0 py-1"
+          >
             ← Friday Badminton
           </Link>
-          <div className="text-sm text-slate-400">
-            Jim's 40th Bday Tournament
+
+          <div className="flex items-center gap-2 min-w-0">
+            {switchingEvent && (
+              <span className="text-xs text-slate-400 hidden sm:inline">Loading...</span>
+            )}
+            {events.length > 1 ? (
+              <select
+                aria-label="Select team tournament event"
+                value={selectedEventId}
+                onChange={(e) => handleEventChange(e.target.value)}
+                disabled={switchingEvent}
+                className="max-w-[205px] sm:max-w-xs truncate rounded-lg border border-white/15 bg-slate-900 px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-400"
+              >
+                {events.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.title}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="text-xs sm:text-sm font-medium text-slate-400 truncate">
+                {eventTitle}
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4 mb-4">
+        {/* Team Standings */}
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 mb-4 sm:mb-5">
           <TeamScoreBox
             label="Team A"
             wins={standings.winsA}
             points={standings.pointsA}
             accent="blue"
             isWinner={
-              tournament.matches.every((m) => m.completed) &&
+              allMatchesComplete &&
               (standings.winsA > standings.winsB ||
                 (standings.winsA === standings.winsB && standings.pointsA > standings.pointsB))
             }
@@ -148,51 +275,57 @@ export default function TeamPage() {
             points={standings.pointsB}
             accent="red"
             isWinner={
-              tournament.matches.every((m) => m.completed) &&
+              allMatchesComplete &&
               (standings.winsB > standings.winsA ||
                 (standings.winsA === standings.winsB && standings.pointsB > standings.pointsA))
             }
           />
         </div>
 
-        <div className="flex items-center justify-center gap-2 mb-6">
-          {Array.from({ length: 10 }, (_, i) => i + 1).map((round) => {
-            const status = getRoundStatus(round);
-            const isSelected = !showSummary && round === selectedRound;
-            const canSelect = status !== 'pending';
-            return (
-              <button
-                key={round}
-                onClick={() => {
-                  if (!canSelect) return;
-                  setShowSummary(false);
-                  setSelectedRound(round);
-                }}
-                disabled={!canSelect}
-                className={`relative overflow-hidden w-10 h-10 rounded-full text-sm font-bold transition-colors ${
-                  isSelected ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950' : ''
-                } ${
-                  status === 'current'
-                    ? 'bg-emerald-500 text-white'
-                    : status === 'completed'
-                      ? 'bg-slate-500 text-white'
-                      : 'bg-white text-slate-900 cursor-not-allowed'
-                }`}
-              >
-                {round}
-                {status === 'pending' && (
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute left-1/2 top-1/2 h-[2.5px] w-[140%] -translate-x-1/2 -translate-y-1/2 rotate-[-45deg] bg-red-500"
-                  />
-                )}
-              </button>
-            );
-          })}
+        {/* Round Selector + Summary Toggle */}
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-2 mb-4 sm:mb-6">
+          <div className="flex flex-wrap items-center justify-center gap-1 min-[400px]:gap-1.5 sm:gap-2">
+            {Array.from({ length: totalRounds }, (_, i) => i + 1).map((round) => {
+              const status = getRoundStatus(round);
+              const isSelected = !showSummary && round === selectedRound;
+              const canSelect = status !== 'pending';
+              return (
+                <button
+                  key={round}
+                  type="button"
+                  onClick={() => {
+                    if (!canSelect) return;
+                    setShowSummary(false);
+                    setSelectedRound(round);
+                  }}
+                  disabled={!canSelect}
+                  aria-label={`Round ${round}`}
+                  className={`relative overflow-hidden w-8 h-8 min-[400px]:w-9 min-[400px]:h-9 sm:w-10 sm:h-10 rounded-full text-xs sm:text-sm font-bold transition-colors ${
+                    isSelected ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950' : ''
+                  } ${
+                    status === 'current'
+                      ? 'bg-emerald-500 text-white'
+                      : status === 'completed'
+                        ? 'bg-slate-500 text-white'
+                        : 'bg-white text-slate-900 cursor-not-allowed'
+                  }`}
+                >
+                  {round}
+                  {status === 'pending' && (
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute left-1/2 top-1/2 h-[2px] sm:h-[2.5px] w-[140%] -translate-x-1/2 -translate-y-1/2 rotate-[-45deg] bg-red-500"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
-            onClick={() => setShowSummary(true)}
-            className={`h-10 px-6 rounded-full text-sm font-bold transition-colors ${
+            onClick={() => setShowSummary((prev) => !prev)}
+            className={`h-8 min-[400px]:h-9 sm:h-10 px-5 sm:px-6 rounded-full text-xs sm:text-sm font-bold transition-colors ${
               showSummary
                 ? 'ring-2 ring-white ring-offset-2 ring-offset-slate-950 bg-white text-slate-900'
                 : 'bg-white/15 text-white hover:bg-white/25'
@@ -202,41 +335,68 @@ export default function TeamPage() {
           </button>
         </div>
 
+        {/* Prompt to jump to newly unlocked round */}
+        {liveRoundReady && (
+          <div className="mb-3 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setSelectedRound(tournament.currentRound)}
+              className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-4 py-1.5 text-xs sm:text-sm font-semibold text-emerald-200 hover:bg-emerald-500/30 transition-colors"
+            >
+              Round {tournament.currentRound} is ready →
+            </button>
+          </div>
+        )}
+
         {showSummary ? (
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2 sm:gap-4">
+            <div className="space-y-1.5 sm:space-y-2">
               {playerSummaries.teamA.map((player) => (
                 <button
                   key={player.playerId}
                   type="button"
                   onClick={() => setSelectedPlayerId(player.playerId)}
-                  className="w-full flex items-center justify-between rounded-xl border border-blue-400/30 bg-blue-500/15 px-4 py-3 text-left hover:bg-blue-500/25"
+                  className="w-full flex items-center justify-between gap-1.5 rounded-xl border border-blue-400/30 bg-blue-500/15 px-3 py-2.5 sm:px-4 sm:py-3 text-left hover:bg-blue-500/25 transition-colors"
                 >
-                  <span className="text-xl font-bold">{player.displayName}</span>
-                  <span className="text-xl font-black tabular-nums">{player.wins}-{player.losses}</span>
+                  <span className="text-sm sm:text-lg lg:text-xl font-bold truncate">
+                    {player.displayName}
+                  </span>
+                  <span className="text-sm sm:text-lg lg:text-xl font-black tabular-nums shrink-0">
+                    {player.wins}-{player.losses}
+                  </span>
                 </button>
               ))}
             </div>
-            <div className="space-y-2">
+            <div className="space-y-1.5 sm:space-y-2">
               {playerSummaries.teamB.map((player) => (
                 <button
                   key={player.playerId}
                   type="button"
                   onClick={() => setSelectedPlayerId(player.playerId)}
-                  className="w-full flex items-center justify-between rounded-xl border border-rose-400/30 bg-rose-500/15 px-4 py-3 text-left hover:bg-rose-500/25"
+                  className="w-full flex items-center justify-between gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/15 px-3 py-2.5 sm:px-4 sm:py-3 text-left hover:bg-rose-500/25 transition-colors"
                 >
-                  <span className="text-xl font-bold">{player.displayName}</span>
-                  <span className="text-xl font-black tabular-nums">{player.wins}-{player.losses}</span>
+                  <span className="text-sm sm:text-lg lg:text-xl font-bold truncate">
+                    {player.displayName}
+                  </span>
+                  <span className="text-sm sm:text-lg lg:text-xl font-black tabular-nums shrink-0">
+                    {player.wins}-{player.losses}
+                  </span>
                 </button>
               ))}
             </div>
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-4">
+            {roundNote && (
+              <div className="mb-3 sm:mb-4 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3.5 py-2 text-center text-xs sm:text-sm font-medium text-amber-200">
+                {roundNote}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
               {roundMatches.map((match, index) => (
                 <TeamMatchCard
-                  key={match.id}
+                  key={`${tournament.id}-${match.id}`}
                   court={index + 1}
                   match={match}
                   tournament={tournament}
@@ -246,31 +406,37 @@ export default function TeamPage() {
               ))}
             </div>
 
-            <div className="mt-5 flex items-center justify-between text-sm text-slate-400">
-              <p className="flex items-center gap-2 flex-wrap">
-                Sitting A:
-                {sitting.teamA.length === 0 ? ' —' : sitting.teamA.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => setSelectedPlayerId(p.id)}
-                    className="text-blue-200 hover:text-white underline-offset-2 hover:underline"
-                  >
-                    {p.name}
-                  </button>
-                ))}
-              </p>
-              <p className="flex items-center gap-2 flex-wrap">
-                Sitting B:
-                {sitting.teamB.length === 0 ? ' —' : sitting.teamB.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => setSelectedPlayerId(p.id)}
-                    className="text-rose-200 hover:text-white underline-offset-2 hover:underline"
-                  >
-                    {p.name}
-                  </button>
-                ))}
-              </p>
+            <div className="mt-4 sm:mt-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-4 text-xs sm:text-sm text-slate-400">
+              <div className="rounded-xl border border-blue-400/20 bg-blue-500/5 px-3.5 py-2.5 flex items-center gap-1.5 flex-wrap">
+                <span className="font-semibold text-slate-300 mr-0.5">Sitting A:</span>
+                {sitting.teamA.length === 0
+                  ? '—'
+                  : sitting.teamA.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setSelectedPlayerId(p.id)}
+                        className="rounded-md bg-blue-500/15 px-2 py-0.5 font-medium text-blue-200 hover:bg-blue-500/30 hover:text-white transition-colors"
+                      >
+                        {p.name}
+                      </button>
+                    ))}
+              </div>
+              <div className="rounded-xl border border-rose-400/20 bg-rose-500/5 px-3.5 py-2.5 flex items-center gap-1.5 flex-wrap">
+                <span className="font-semibold text-slate-300 mr-0.5">Sitting B:</span>
+                {sitting.teamB.length === 0
+                  ? '—'
+                  : sitting.teamB.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setSelectedPlayerId(p.id)}
+                        className="rounded-md bg-rose-500/15 px-2 py-0.5 font-medium text-rose-200 hover:bg-rose-500/30 hover:text-white transition-colors"
+                      >
+                        {p.name}
+                      </button>
+                    ))}
+              </div>
             </div>
           </>
         )}
@@ -300,29 +466,45 @@ function TeamScoreBox({
   accent: 'blue' | 'red';
   isWinner: boolean;
 }) {
-  const box = accent === 'blue'
-    ? 'bg-blue-500/15 border-blue-400/40'
-    : 'bg-rose-500/15 border-rose-400/40';
+  const box =
+    accent === 'blue'
+      ? 'bg-blue-500/15 border-blue-400/40'
+      : 'bg-rose-500/15 border-rose-400/40';
   const winBox = accent === 'blue' ? 'bg-blue-500' : 'bg-rose-500';
 
   return (
-    <div className={`relative overflow-hidden rounded-2xl border px-5 py-4 ${box} ${
-      isWinner ? 'ring-2 ring-amber-300' : ''
-    }`}>
+    <div
+      className={`relative overflow-hidden rounded-2xl border px-3.5 py-3 sm:px-5 sm:py-4 ${box} ${
+        isWinner ? 'ring-2 ring-amber-300' : ''
+      }`}
+    >
       {isWinner && (
-        <TrophyIcon className="pointer-events-none absolute left-3 top-1/2 h-[90%] aspect-square -translate-y-1/2 text-amber-300 drop-shadow" />
+        <TrophyIcon className="hidden sm:block pointer-events-none absolute left-3 top-1/2 h-[85%] aspect-square -translate-y-1/2 text-amber-300 drop-shadow" />
       )}
-      <div className={`relative ${isWinner ? 'pl-28' : ''}`}>
-        <div className="flex items-center justify-between">
-          <h2 className="text-2xl font-bold tracking-tight">{label}</h2>
-          <div className={`${winBox} min-w-[64px] rounded-xl px-4 py-2 text-center shadow-lg`}>
-            <div className="text-[10px] uppercase tracking-widest opacity-80">Wins</div>
-            <div className="text-3xl font-black leading-none">{wins}</div>
+      <div className={`relative ${isWinner ? 'sm:pl-24 md:pl-28' : ''}`}>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {isWinner && (
+              <TrophyIcon className="sm:hidden w-5 h-5 text-amber-300 shrink-0 drop-shadow" />
+            )}
+            <h2 className="text-lg sm:text-2xl font-bold tracking-tight truncate">{label}</h2>
+          </div>
+          <div
+            className={`${winBox} min-w-[52px] sm:min-w-[64px] rounded-xl px-2.5 py-1.5 sm:px-4 sm:py-2 text-center shadow-lg shrink-0`}
+          >
+            <div className="text-[9px] sm:text-[10px] uppercase tracking-widest opacity-80">
+              Wins
+            </div>
+            <div className="text-2xl sm:text-3xl font-black leading-none tabular-nums">
+              {wins}
+            </div>
           </div>
         </div>
-        <div className="mt-3 text-slate-300">
-          <span className="text-xs uppercase tracking-wider mr-2">Points</span>
-          <span className="text-xl font-semibold text-white">{points}</span>
+        <div className="mt-2 sm:mt-3 text-slate-300 flex items-baseline justify-between sm:justify-start">
+          <span className="text-[11px] sm:text-xs uppercase tracking-wider sm:mr-2">Points</span>
+          <span className="text-base sm:text-xl font-semibold text-white tabular-nums">
+            {points}
+          </span>
         </div>
       </div>
     </div>
@@ -352,7 +534,10 @@ function TeamMatchCard({
   }, [match.scoreA, match.scoreB]);
 
   const getName = (id: number) =>
-    teamDisplayName(tournament.players.find((p) => p.id === id)?.name || `P${id}`);
+    teamDisplayName(
+      tournament.players.find((p) => p.id === id)?.name || `P${id}`,
+      tournament.id
+    );
 
   const isValid = useMemo(() => {
     return validateScore(parseInt(scoreA) || 0, parseInt(scoreB) || 0);
@@ -371,10 +556,21 @@ function TeamMatchCard({
   };
 
   return (
-    <div className={`h-full rounded-2xl border p-4 ${
-      match.completed ? 'bg-emerald-500/10 border-emerald-400/40' : 'bg-white/5 border-white/10'
-    }`}>
-      <div className="text-xs uppercase tracking-widest text-slate-400 mb-3">Court {court}</div>
+    <div
+      className={`h-full rounded-2xl border p-3.5 sm:p-4 ${
+        match.completed
+          ? 'bg-emerald-500/10 border-emerald-400/40'
+          : 'bg-white/5 border-white/10'
+      }`}
+    >
+      <div className="flex items-center justify-between mb-2.5 sm:mb-3">
+        <div className="text-xs uppercase tracking-widest text-slate-400 font-semibold">
+          Court {court}
+        </div>
+        {match.completed && (
+          <span className="text-xs font-semibold text-emerald-300">✓ Completed</span>
+        )}
+      </div>
 
       <TeamRow
         players={[
@@ -385,12 +581,13 @@ function TeamMatchCard({
         score={
           <input
             type="number"
+            aria-label={`Court ${court} Team A score`}
             value={scoreA}
             onChange={(e) => setScoreA(e.target.value)}
             min={0}
             max={21}
             inputMode="numeric"
-            className="w-16 h-12 text-center text-2xl font-bold rounded-lg bg-slate-900 border border-white/20 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            className="w-14 h-11 sm:w-16 sm:h-12 shrink-0 text-center text-xl sm:text-2xl font-bold rounded-lg bg-slate-900 border border-white/20 focus:outline-none focus:border-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
           />
         }
         accent="blue"
@@ -405,29 +602,37 @@ function TeamMatchCard({
         score={
           <input
             type="number"
+            aria-label={`Court ${court} Team B score`}
             value={scoreB}
             onChange={(e) => setScoreB(e.target.value)}
             min={0}
             max={21}
             inputMode="numeric"
-            className="w-16 h-12 text-center text-2xl font-bold rounded-lg bg-slate-900 border border-white/20 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+            className="w-14 h-11 sm:w-16 sm:h-12 shrink-0 text-center text-xl sm:text-2xl font-bold rounded-lg bg-slate-900 border border-white/20 focus:outline-none focus:border-rose-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
           />
         }
         accent="red"
       />
 
-      <p className={`mt-3 text-sm h-5 ${showValidation ? 'text-rose-300' : 'invisible'}`}>
+      <p
+        className={
+          showValidation
+            ? 'mt-2.5 text-xs sm:text-sm text-rose-300'
+            : 'hidden md:block md:mt-2.5 md:text-sm md:h-5 md:invisible'
+        }
+      >
         One side must be exactly 21, the other under 21.
       </p>
 
       <button
+        type="button"
         onClick={handleSubmit}
         disabled={!isValid}
-        className={`mt-2 w-full h-11 rounded-lg font-semibold ${
+        className={`mt-2.5 md:mt-2 w-full h-10 sm:h-11 rounded-lg text-sm sm:text-base font-semibold transition-colors ${
           isValid
             ? match.completed
-              ? 'bg-amber-400 text-slate-950'
-              : 'bg-emerald-500 text-white'
+              ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+              : 'bg-emerald-500 text-white hover:bg-emerald-400'
             : 'bg-white/10 text-slate-500 cursor-not-allowed'
         }`}
       >
@@ -448,18 +653,23 @@ function TeamRow({
   accent: 'blue' | 'red';
   onPlayerClick: (playerId: number) => void;
 }) {
-  const chip = accent === 'blue' ? 'bg-blue-600 hover:bg-blue-500' : 'bg-rose-600 hover:bg-rose-500';
+  const chip =
+    accent === 'blue' ? 'bg-blue-600 hover:bg-blue-500' : 'bg-rose-600 hover:bg-rose-500';
   const row = accent === 'blue' ? 'bg-blue-500/15' : 'bg-rose-500/15';
 
   return (
-    <div className={`flex items-center justify-between rounded-xl px-4 py-3 ${row} ${accent === 'red' ? 'mt-3' : ''}`}>
-      <div className="flex gap-3 min-w-0 mr-4">
+    <div
+      className={`flex items-center justify-between rounded-xl px-3 py-2.5 sm:px-4 sm:py-3 ${row} ${
+        accent === 'red' ? 'mt-2.5 sm:mt-3' : ''
+      }`}
+    >
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 flex-1 min-w-0 mr-2.5 sm:mr-4">
         {players.map((player) => (
           <button
             key={player.id}
             type="button"
             onClick={() => onPlayerClick(player.id)}
-            className={`${chip} px-4 py-2 rounded-lg text-2xl font-bold transition-colors`}
+            className={`${chip} px-2.5 py-1.5 sm:px-3.5 sm:py-2 lg:px-4 lg:py-2 rounded-lg text-sm sm:text-base lg:text-xl font-bold leading-snug transition-colors`}
           >
             {player.name}
           </button>
@@ -512,8 +722,9 @@ function MatchLine({ row }: { row: PlayerMatchRow }) {
     case 'W':
     case 'L':
       return (
-        <span>
-          w/ {row.partner} vs {row.opponents?.[0]} / {row.opponents?.[1]}
+        <span className="leading-snug">
+          w/ <span className="font-semibold text-white">{row.partner}</span>{' '}
+          <span className="text-slate-400">vs</span> {row.opponents?.[0]} / {row.opponents?.[1]}
         </span>
       );
     default: {
@@ -548,29 +759,35 @@ function PlayerSummaryModal({
   const accent = summary.squad === 'A' ? 'text-blue-300' : 'text-rose-300';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-6"
+      onClick={onClose}
+    >
       <div
-        className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl"
+        className="w-full max-w-3xl max-h-[88vh] sm:max-h-[85vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-white/10 bg-slate-900 p-4 pb-6 sm:p-6 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between mb-5">
-          <div>
-            <h2 className="text-3xl font-black">{summary.displayName}</h2>
-            <p className={`text-sm font-semibold ${accent}`}>Team {summary.squad}</p>
+        <div className="flex items-start justify-between gap-2 mb-4 sm:mb-5">
+          <div className="min-w-0">
+            <h2 className="text-2xl sm:text-3xl font-black truncate">{summary.displayName}</h2>
+            <p className={`text-xs sm:text-sm font-semibold ${accent}`}>Team {summary.squad}</p>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
             <div className="text-right">
               <div className="text-[10px] uppercase tracking-widest text-slate-400">Record</div>
-              <div className="text-2xl font-black">{summary.wins}-{summary.losses}</div>
+              <div className="text-xl sm:text-2xl font-black tabular-nums">
+                {summary.wins}-{summary.losses}
+              </div>
             </div>
             <div className="text-right">
               <div className="text-[10px] uppercase tracking-widest text-slate-400">Points</div>
-              <div className="text-2xl font-black">{summary.points}</div>
+              <div className="text-xl sm:text-2xl font-black tabular-nums">{summary.points}</div>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="ml-2 w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 font-bold"
+              aria-label="Close player summary"
+              className="ml-1 w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 font-bold text-lg"
             >
               ×
             </button>
@@ -581,11 +798,11 @@ function PlayerSummaryModal({
           {summary.rows.map((row) => (
             <div
               key={row.round}
-              className="grid grid-cols-[3rem_1fr_5.5rem_2.5rem] items-center gap-3 rounded-xl bg-white/5 px-4 py-3 text-lg"
+              className="grid grid-cols-[2.25rem_minmax(0,1fr)_auto_2rem] sm:grid-cols-[3rem_minmax(0,1fr)_5.5rem_2.5rem] items-center gap-2 sm:gap-3 rounded-xl bg-white/5 px-3 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-base md:text-lg"
             >
               <span className="font-bold text-slate-400">R{row.round}</span>
               <MatchLine row={row} />
-              <span className="text-right font-mono font-bold">
+              <span className="text-right font-mono font-bold tabular-nums">
                 {row.scoreFor != null && row.scoreAgainst != null
                   ? `${row.scoreFor}-${row.scoreAgainst}`
                   : '—'}

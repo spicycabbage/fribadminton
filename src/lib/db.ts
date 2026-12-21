@@ -61,6 +61,70 @@ export function ensureSchema(): Promise<void> {
       // Column might already exist, ignore error
     }
 
+    // Names compare case-insensitively. The trigger keeps the stored spelling
+    // on the most common existing form ("chi ho" is saved as "Chi Ho").
+    await sql`create extension if not exists citext`;
+    await sql`
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1
+          FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'players'
+            AND column_name = 'name'
+            AND udt_name <> 'citext'
+        ) THEN
+          ALTER TABLE players
+            ALTER COLUMN name TYPE citext
+            USING btrim(name)::citext;
+        END IF;
+      END
+      $$
+    `;
+    await sql`
+      CREATE OR REPLACE FUNCTION canonicalize_player_name()
+      RETURNS trigger
+      LANGUAGE plpgsql
+      AS $$
+      DECLARE
+        preferred text;
+      BEGIN
+        IF NEW.name IS NULL THEN
+          RETURN NEW;
+        END IF;
+
+        NEW.name := btrim(NEW.name::text);
+        IF NEW.name::text = '' THEN
+          RETURN NEW;
+        END IF;
+
+        SELECT spelling INTO preferred
+        FROM (
+          SELECT btrim(name::text) AS spelling, COUNT(*) AS n
+          FROM players
+          WHERE lower(btrim(name::text)) = lower(NEW.name::text)
+            AND NOT (tournament_id = NEW.tournament_id AND id = NEW.id)
+          GROUP BY btrim(name::text)
+        ) spellings
+        ORDER BY n DESC, spelling
+        LIMIT 1;
+
+        IF preferred IS NOT NULL THEN
+          NEW.name := preferred;
+        END IF;
+
+        RETURN NEW;
+      END;
+      $$
+    `;
+    await sql`drop trigger if exists players_canonicalize_name on players`;
+    await sql`
+      create trigger players_canonicalize_name
+      before insert or update of name on players
+      for each row execute function canonicalize_player_name()
+    `;
+
     // Add performance indexes (safe - no data changes)
     try {
       await sql`create index if not exists idx_players_tournament_name on players(tournament_id, name)`;
