@@ -3,8 +3,10 @@
 import { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ChevronLeftIcon, TrophyIcon, CalendarIcon } from '@heroicons/react/24/outline';
+import { ChevronLeftIcon, ChevronRightIcon, TrophyIcon, CalendarIcon } from '@heroicons/react/24/outline';
 import { Tournament, getRankedPlayers } from '@/lib/gameLogic';
+import { buildPlayerTournamentSummary } from '@/lib/playerTournamentSummary';
+import PlayerTournamentSummaryModal from '@/components/PlayerTournamentSummaryModal';
 
 function TournamentResultsContent() {
   const searchParams = useSearchParams();
@@ -15,6 +17,10 @@ function TournamentResultsContent() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'history' | 'finishes'>('history');
   const [selectedYear, setSelectedYear] = useState<string>(yearParam || 'all');
+  const [selectedPerformance, setSelectedPerformance] = useState<{
+    tournament: Tournament;
+    playerId: number;
+  } | null>(null);
 
   useEffect(() => {
     const loadTournaments = async () => {
@@ -170,6 +176,9 @@ function TournamentResultsContent() {
                           key={tournament.id} 
                           tournament={tournament}
                           formatDate={formatDate}
+                          onSelectPlayer={(playerId) =>
+                            setSelectedPerformance({ tournament, playerId })
+                          }
                         />
                       ))}
                     </div>
@@ -182,6 +191,22 @@ function TournamentResultsContent() {
           </div>
         )}
       </div>
+
+      {/* Player Performance Summary Modal */}
+      {selectedPerformance && (() => {
+        const summary = buildPlayerTournamentSummary(
+          selectedPerformance.tournament,
+          selectedPerformance.playerId
+        );
+        if (!summary) return null;
+        return (
+          <PlayerTournamentSummaryModal
+            summary={summary}
+            formattedDate={formatDate(selectedPerformance.tournament.date)}
+            onClose={() => setSelectedPerformance(null)}
+          />
+        );
+      })()}
     </div>
   );
 }
@@ -201,12 +226,15 @@ export default function TournamentResultsPage() {
 interface TournamentResultCardProps {
   tournament: Tournament;
   formatDate: (date: string) => string;
+  onSelectPlayer: (playerId: number) => void;
 }
 
-function TournamentResultCard({ tournament, formatDate }: TournamentResultCardProps) {
+function TournamentResultCard({ tournament, formatDate, onSelectPlayer }: TournamentResultCardProps) {
   const [expanded, setExpanded] = useState(false);
   const rankedPlayers = getRankedPlayers(tournament);
   const winner = rankedPlayers[0];
+
+  if (!winner) return null;
 
   return (
     <div className="border border-gray-200 rounded-lg overflow-hidden">
@@ -239,22 +267,39 @@ function TournamentResultCard({ tournament, formatDate }: TournamentResultCardPr
       {/* Expanded Details */}
       {expanded && (
         <div className="p-4 border-t bg-white">
-          <h4 className="font-semibold mb-3 text-gray-800">Final Standings</h4>
-          <div className="space-y-2">
+          <div className="flex items-center justify-between mb-3">
+            <h4 className="font-semibold text-gray-800">Final Standings</h4>
+            <span className="text-xs text-gray-400">Tap player for summary</span>
+          </div>
+          <div className="space-y-1">
             {rankedPlayers.map((player) => (
-              <div key={player.id} className="flex items-center justify-between py-2">
-                <div className="flex items-center">
-                  <span className="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center text-sm font-semibold mr-3">
+              <button
+                key={player.id}
+                type="button"
+                onClick={() => onSelectPlayer(player.id)}
+                className="w-[calc(100%+1rem)] -mx-2 px-2 py-2 flex items-center justify-between rounded-lg hover:bg-blue-50 active:bg-blue-100 transition-colors text-left group touch-manipulation"
+              >
+                <div className="flex items-center min-w-0">
+                  <span className="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center text-sm font-semibold mr-3 shrink-0">
                     {player.rank}
                   </span>
-                  <span className={player.rank === 1 ? 'font-semibold text-yellow-600' : 'text-gray-800'}>
+                  <span
+                    className={`truncate group-hover:underline ${
+                      player.rank === 1
+                        ? 'font-semibold text-yellow-600'
+                        : 'text-gray-800 group-hover:text-blue-600'
+                    }`}
+                  >
                     {player.name}
                   </span>
                 </div>
-                <span className="font-semibold text-gray-800">
-                  {player.totalScore - 147}
-                </span>
-              </div>
+                <div className="flex items-center shrink-0 ml-2">
+                  <span className="font-semibold text-gray-800 tabular-nums">
+                    {player.totalScore - 147}
+                  </span>
+                  <ChevronRightIcon className="w-4 h-4 text-gray-400 group-hover:text-blue-500 ml-1.5" />
+                </div>
+              </button>
             ))}
           </div>
         </div>
