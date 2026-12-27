@@ -1,3 +1,5 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   createTeamTournament,
   CURRENT_TEAM_EVENT_ID,
@@ -8,6 +10,7 @@ import {
   TEAM_ROUND_MATCHUPS,
   teamDisplayName,
 } from '../teamTournament';
+import TeamMatchCard, { parseScoreInput } from '../../components/TeamMatchCard';
 import { updateMatchScore, validateScore } from '../gameLogic';
 
 describe('Team tournament (12 vs 12 — team-matchup2.pdf)', () => {
@@ -139,5 +142,80 @@ describe('Team tournament (12 vs 12 — team-matchup2.pdf)', () => {
     const summaryB = getPlayerMatchSummary(legacy, 11);
     expect(summaryB.squad).toBe('B');
     expect(summaryB.rows).toHaveLength(10);
+  });
+
+  it('strictly parses score inputs so empty fields are not treated as 0 during edits', () => {
+    expect(parseScoreInput('')).toBeNull();
+    expect(parseScoreInput('   ')).toBeNull();
+    expect(parseScoreInput('-1')).toBeNull();
+    expect(parseScoreInput('19.5')).toBeNull();
+    expect(parseScoreInput('0')).toBe(0);
+    expect(parseScoreInput('21')).toBe(21);
+  });
+
+  it('updates team standings and player records cleanly when editing a completed match score', () => {
+    let t = createTeamTournament(CURRENT_TEAM_EVENT_ID, '2026-12-20');
+    // Complete all 5 matches in Round 1 so currentRound advances to 2
+    for (let id = 1; id <= 5; id++) {
+      t = updateMatchScore(t, id, 21, 15, false);
+    }
+    expect(t.currentRound).toBe(2);
+    expect(getTeamStandings(t)).toEqual({
+      winsA: 5,
+      winsB: 0,
+      pointsA: 105,
+      pointsB: 75,
+    });
+
+    // Edit Match 1 from 21-15 (Team A win) to 18-21 (Team B win)
+    t = updateMatchScore(t, 1, 18, 21, true);
+    expect(t.currentRound).toBe(2);
+    expect(getTeamStandings(t)).toEqual({
+      winsA: 4,
+      winsB: 1,
+      pointsA: 102,
+      pointsB: 81,
+    });
+
+    const match1 = t.matches.find((m) => m.id === 1)!;
+    const playerASummary = getPlayerMatchSummary(t, match1.teamA.player1);
+    const playerBSummary = getPlayerMatchSummary(t, match1.teamB.player1);
+    expect(playerASummary.wins).toBe(0);
+    expect(playerASummary.losses).toBe(1);
+    expect(playerBSummary.wins).toBe(1);
+    expect(playerBSummary.losses).toBe(0);
+  });
+
+  it('renders Submit with score inputs for pending matches and read-only scores with Edit Score for completed matches', () => {
+    let t = createTeamTournament(CURRENT_TEAM_EVENT_ID, '2026-12-20');
+
+    const pendingHtml = renderToStaticMarkup(
+      React.createElement(TeamMatchCard, {
+        court: 1,
+        match: t.matches[0],
+        tournament: t,
+        onScoreUpdate: () => {},
+        onPlayerClick: () => {},
+      })
+    );
+    expect(pendingHtml).toContain('<input');
+    expect(pendingHtml).toContain('>Submit</button>');
+    expect(pendingHtml).not.toContain('Edit Score');
+
+    t = updateMatchScore(t, t.matches[0].id, 21, 17, false);
+    const completedHtml = renderToStaticMarkup(
+      React.createElement(TeamMatchCard, {
+        court: 1,
+        match: t.matches[0],
+        tournament: t,
+        onScoreUpdate: () => {},
+        onPlayerClick: () => {},
+      })
+    );
+    expect(completedHtml).not.toContain('<input');
+    expect(completedHtml).toContain('✓ Completed');
+    expect(completedHtml).toContain('>21</div>');
+    expect(completedHtml).toContain('>17</div>');
+    expect(completedHtml).toContain('>Edit Score</button>');
   });
 });
