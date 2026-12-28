@@ -95,15 +95,6 @@ export default function HomePage() {
               </button>
             </Link>
           )}
-
-          <Link
-            href="/team"
-            className="block w-full"
-          >
-            <button className="w-full bg-indigo-600 text-white py-4 rounded-lg font-semibold text-lg hover:bg-indigo-700 transition-colors">
-              Team Tournament
-            </button>
-          </Link>
         </div>
       </div>
 
@@ -180,6 +171,15 @@ export default function HomePage() {
           >
             <button className="w-full bg-yellow-400 text-gray-900 py-4 rounded-lg font-semibold text-lg hover:bg-yellow-300 transition-colors">
               Toonies
+            </button>
+          </Link>
+
+          <Link
+            href="/team"
+            className="block w-full"
+          >
+            <button className="w-full bg-indigo-600 text-white py-4 rounded-lg font-semibold text-lg hover:bg-indigo-700 transition-colors">
+              Team Tournament
             </button>
           </Link>
         </div>
