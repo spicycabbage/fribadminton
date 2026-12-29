@@ -37,7 +37,7 @@ export const TEAM_A_NAMES = [
   'Alexander',
   'Jason',
   'Chi Ho',
-  'Yorkie',
+  'Brian',
   'Alex L',
   'Eddie',
   'JasonNg',
@@ -74,14 +74,14 @@ export const TEAM_ROUND_MATCHUPS: { teamA: Pair; teamB: Pair }[][] = [
   [
     { teamA: ['Alexander', 'Chi Ho'], teamB: ['Linus', 'Abel'] },
     { teamA: ['Mike', 'Justin'], teamB: ['Trevor', 'Yves'] },
-    { teamA: ['Yorkie', 'Alex L'], teamB: ['Peter', 'Tonny'] },
+    { teamA: ['Brian', 'Alex L'], teamB: ['Peter', 'Tonny'] },
     { teamA: ['Eddie', 'Josh'], teamB: ['Stevie', 'Jim'] },
     { teamA: ['Dan', 'JasonNg'], teamB: ['Ian', 'Kim'] },
   ],
   // Round 2 (Sitting out: Mike, Alex Luk, Kim, Stevie)
   [
     { teamA: ['Jason', 'Alex'], teamB: ['Steven', 'Jim'] },
-    { teamA: ['Yorkie', 'Eddie'], teamB: ['Ray', 'Trevor'] },
+    { teamA: ['Brian', 'Eddie'], teamB: ['Ray', 'Trevor'] },
     { teamA: ['Dan', 'Chi Ho'], teamB: ['Peter', 'Linus'] },
     { teamA: ['Justin', 'Alexander'], teamB: ['Ian', 'Tonny'] },
     { teamA: ['Josh', 'JasonNg'], teamB: ['Abel', 'Yves'] },
@@ -90,19 +90,19 @@ export const TEAM_ROUND_MATCHUPS: { teamA: Pair; teamB: Pair }[][] = [
   [
     { teamA: ['Chi Ho', 'Alex'], teamB: ['Ian', 'Ray'] },
     { teamA: ['Justin', 'Josh'], teamB: ['Steven', 'Peter'] },
-    { teamA: ['Yorkie', 'Mike'], teamB: ['Kim', 'Stevie'] },
+    { teamA: ['Brian', 'Mike'], teamB: ['Kim', 'Stevie'] },
     { teamA: ['Jason', 'Dan'], teamB: ['Trevor', 'Tonny'] },
     { teamA: ['Alex L', 'Alexander'], teamB: ['Jim', 'Yves'] },
   ],
   // Round 4 (Sitting out: Dan, Josh, Jim, Peter)
   [
-    { teamA: ['Alexander', 'Yorkie'], teamB: ['Ian', 'Linus'] },
+    { teamA: ['Alexander', 'Brian'], teamB: ['Ian', 'Linus'] },
     { teamA: ['Mike', 'Alex'], teamB: ['Trevor', 'Stevie'] },
     { teamA: ['Alex L', 'Jason'], teamB: ['Ray', 'Abel'] },
     { teamA: ['Eddie', 'Justin'], teamB: ['Kim', 'Yves'] },
     { teamA: ['JasonNg', 'Chi Ho'], teamB: ['Steven', 'Tonny'] },
   ],
-  // Round 5 (Sitting out: Yorkie, Justin, Ian, Trevor)
+  // Round 5 (Sitting out: Brian, Justin, Ian, Trevor)
   [
     { teamA: ['Josh', 'Jason'], teamB: ['Kim', 'Tonny'] },
     { teamA: ['JasonNg', 'Mike'], teamB: ['Linus', 'Jim'] },
@@ -115,14 +115,14 @@ export const TEAM_ROUND_MATCHUPS: { teamA: Pair; teamB: Pair }[][] = [
     { teamA: ['Dan', 'Alex L'], teamB: ['Trevor', 'Jim'] },
     { teamA: ['Alex', 'Josh'], teamB: ['Ray', 'Kim'] },
     { teamA: ['Eddie', 'Mike'], teamB: ['Peter', 'Ian'] },
-    { teamA: ['Yorkie', 'JasonNg'], teamB: ['Steven', 'Abel'] },
+    { teamA: ['Brian', 'JasonNg'], teamB: ['Steven', 'Abel'] },
     { teamA: ['Justin', 'Jason'], teamB: ['Stevie', 'Linus'] },
   ],
   // Round 7 (Sitting out: Jason Ng, Alex Luk, Peter, Jim)
   [
     { teamA: ['Eddie', 'Alexander'], teamB: ['Stevie', 'Tonny'] },
     { teamA: ['Justin', 'Alex'], teamB: ['Abel', 'Ian'] },
-    { teamA: ['Josh', 'Yorkie'], teamB: ['Linus', 'Steven'] },
+    { teamA: ['Josh', 'Brian'], teamB: ['Linus', 'Steven'] },
     { teamA: ['Dan', 'Mike'], teamB: ['Ray', 'Yves'] },
     { teamA: ['Chi Ho', 'Jason'], teamB: ['Kim', 'Trevor'] },
   ],
@@ -131,7 +131,7 @@ export const TEAM_ROUND_MATCHUPS: { teamA: Pair; teamB: Pair }[][] = [
     { teamA: ['Alexander', 'Jason'], teamB: ['Yves', 'Stevie'] },
     { teamA: ['JasonNg', 'Alex L'], teamB: ['Trevor', 'Linus'] },
     { teamA: ['Dan', 'Josh'], teamB: ['Jim', 'Ian'] },
-    { teamA: ['Justin', 'Yorkie'], teamB: ['Peter', 'Ray'] },
+    { teamA: ['Justin', 'Brian'], teamB: ['Peter', 'Ray'] },
     { teamA: ['Eddie', 'Chi Ho'], teamB: ['Kim', 'Steven'] },
   ],
   // Round 9 — Final Round (Courts 3–5 unused; remaining 8 players finish their 7th game)
