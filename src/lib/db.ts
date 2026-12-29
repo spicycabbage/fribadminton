@@ -1,18 +1,31 @@
-import { neon } from '@neondatabase/serverless';
+import postgres from 'postgres';
 
-const databaseUrl = process.env.DATABASE_URL || process.env.NEON_DATABASE_URL;
+const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
   // We intentionally don't throw at import-time to avoid build breaks without envs
   // API routes will error if this is missing when called.
 }
 
-export const sql = databaseUrl ? neon(databaseUrl) : (async () => { throw new Error('DATABASE_URL not set'); }) as any;
+const useTransactionPooler = Boolean(databaseUrl && /:6543(?:\/|$|\?)/.test(databaseUrl));
+
+export const sql = databaseUrl
+  ? postgres(databaseUrl, {
+      max: 1,
+      ssl: 'require',
+      prepare: !useTransactionPooler,
+    })
+  : ((() => {
+      throw new Error('DATABASE_URL not set');
+    }) as any);
 
 let schemaReady: Promise<void> | null = null;
 
 export function ensureSchema(): Promise<void> {
   if (schemaReady) return schemaReady;
   schemaReady = (async () => {
+    const existing = await sql`select to_regclass('public.tournaments') as tournaments`;
+    if (existing[0]?.tournaments) return;
+
     await sql`create table if not exists tournaments (
       id text primary key,
       access_code text not null,
@@ -28,6 +41,7 @@ export function ensureSchema(): Promise<void> {
       id int not null,
       name text not null,
       total_score int not null default 0,
+      team_id int not null default 1,
       primary key (tournament_id, id),
       foreign key (tournament_id) references tournaments(id) on delete cascade
     )`;
@@ -44,6 +58,9 @@ export function ensureSchema(): Promise<void> {
       score_b int,
       completed boolean not null default false,
       winner_team text,
+      court int not null default 1,
+      team_a_id int not null default 1,
+      team_b_id int not null default 2,
       primary key (tournament_id, id),
       foreign key (tournament_id) references tournaments(id) on delete cascade
     )`;
@@ -63,7 +80,7 @@ export function ensureSchema(): Promise<void> {
 
     // Names compare case-insensitively. The trigger keeps the stored spelling
     // on the most common existing form ("chi ho" is saved as "Chi Ho").
-    await sql`create extension if not exists citext`;
+    await sql`create extension if not exists citext with schema extensions`;
     await sql`
       DO $$
       BEGIN
@@ -76,8 +93,8 @@ export function ensureSchema(): Promise<void> {
             AND udt_name <> 'citext'
         ) THEN
           ALTER TABLE players
-            ALTER COLUMN name TYPE citext
-            USING btrim(name)::citext;
+            ALTER COLUMN name TYPE extensions.citext
+            USING btrim(name)::extensions.citext;
         END IF;
       END
       $$
@@ -86,6 +103,7 @@ export function ensureSchema(): Promise<void> {
       CREATE OR REPLACE FUNCTION canonicalize_player_name()
       RETURNS trigger
       LANGUAGE plpgsql
+      SET search_path = public, extensions
       AS $$
       DECLARE
         preferred text;
@@ -154,5 +172,3 @@ export type DbTournamentRow = {
   created_at: string;
   type?: string;
 };
-
-

@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
-import { neon } from '@neondatabase/serverless';
+import postgres from 'postgres';
 
 function loadEnv(path) {
   const text = readFileSync(path, 'utf8').replace(/^\uFEFF/, '');
@@ -22,7 +22,7 @@ function loadEnv(path) {
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 loadEnv(join(root, '.env.local'));
 
-const sql = neon(process.env.DATABASE_URL || process.env.NEON_DATABASE_URL);
+const sql = postgres(process.env.DATABASE_URL, { max: 1, ssl: 'require' });
 const ID = 'special-2026-10-09';
 
 const players = [
@@ -136,6 +136,7 @@ console.log('nearby', JSON.stringify(nearby));
 const existing = await sql`select id, type, date, is_finalized from tournaments where id = ${ID}`;
 if (existing.length > 0) {
   console.log('already imported', JSON.stringify(existing));
+  await sql.end({ timeout: 2 });
   process.exit(0);
 }
 
@@ -191,3 +192,4 @@ const names = await sql`
   select id, name, total_score from players where tournament_id = ${ID} order by id
 `;
 console.log('imported', ID, JSON.stringify(names));
+await sql.end({ timeout: 2 });
